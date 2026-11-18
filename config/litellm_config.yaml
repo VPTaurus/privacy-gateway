@@ -1,0 +1,32 @@
+# LiteLLM proxy configuration for the privacy gateway.
+# Start: .venv\Scripts\litellm --config config\litellm_config.yaml --port 4000
+#
+# Back-end models. The privacy hook (added later) decides per request which
+# of these is actually called; clients only ever ask for model "gateway".
+
+model_list:
+  # Local model in LM Studio (OpenAI-compatible server on port 1234)
+  - model_name: local
+    litellm_params:
+      model: openai/google/gemma-4-e4b
+      api_base: os.environ/LMSTUDIO_API_BASE
+      api_key: os.environ/LMSTUDIO_API_KEY
+      timeout: 600
+
+  # Cloud model (Anthropic). Needs ANTHROPIC_API_KEY in .env
+  - model_name: cloud-claude
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # Cloud model (OpenAI). Fill in the model id you have access to.
+  # - model_name: cloud-openai
+  #   litellm_params:
+  #     model: openai/<model-id>
+  #     api_key: os.environ/OPENAI_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  drop_params: true
