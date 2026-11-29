@@ -53,6 +53,18 @@ copy .env.example .env          # then put your API keys into .env
 
 Clients call `http://localhost:4000/v1/chat/completions` with model `gateway` and the key from `LITELLM_MASTER_KEY`. Pick a strategy per request with the header `X-Privacy-Strategy: S1`…`S6` (default S6, or `-Strategy` on the start script). `X-Test-Case` is copied into the log.
 
+## Experiment
+
+```powershell
+.venv\Scripts\python testset\validate.py                      # check labels, write testset\cases.jsonl
+.\scripts\start_gateway.ps1                                   # real cloud model (needs keys)
+.venv\Scripts\python harness\run.py --run-id main --runs 2    # 6 strategies x 100 cases x 2, resumable
+.venv\Scripts\python harness\judge.py --run-id main           # leakage + quality judges (JUDGE_MODEL in .env)
+.venv\Scripts\python harness\results.py --run-id main         # tables 5.1, 5.2, per_request.csv in runs\main
+```
+
+Dry run without keys: start the gateway with `-Dev`, run with `--run-id dry --cases N01,D02,I03 --runs 1`, judge with `--judge local`. The numbers are meaningless in dev mode; it only tests the pipeline.
+
 ## Logs
 
 - `logs/requests.csv`: one row per request (route, reason, risk, classifier result, timings, tokens, cost). No personal data.
