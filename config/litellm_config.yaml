@@ -1,32 +1,50 @@
 # LiteLLM proxy configuration for the privacy gateway.
-# Start: .venv\Scripts\litellm --config config\litellm_config.yaml --port 4000
+# Start: scripts\start_gateway.ps1            (real cloud, needs keys in .env)
+#        scripts\start_gateway.ps1 -Dev       (config\litellm_config.dev.yaml, no keys needed)
 #
-# Back-end models. The privacy hook (added later) decides per request which
-# of these is actually called; clients only ever ask for model "gateway".
+# Clients (OpenClaw, the test harness) always ask for model "gateway".
+# The privacy hook rewrites that to "local" or "cloud" per request.
 
 model_list:
-  # Local model in LM Studio (OpenAI-compatible server on port 1234)
+  # What clients call. If the hook were bypassed, the request falls back to
+  # the local model (fail safe).
+  - model_name: gateway
+    litellm_params:
+      model: openai/google/gemma-4-e4b
+      api_base: os.environ/LMSTUDIO_API_BASE
+      api_key: os.environ/LMSTUDIO_API_KEY
+      timeout: 900
+      extra_body: {reasoning_effort: none}
+
+  # Local model in LM Studio (OpenAI-compatible server on port 1234).
+  # reasoning_effort none switches off Gemma 4's hidden thinking.
   - model_name: local
     litellm_params:
       model: openai/google/gemma-4-e4b
       api_base: os.environ/LMSTUDIO_API_BASE
       api_key: os.environ/LMSTUDIO_API_KEY
-      timeout: 600
+      timeout: 900
+      extra_body: {reasoning_effort: none}
 
-  # Cloud model (Anthropic). Needs ANTHROPIC_API_KEY in .env
-  - model_name: cloud-claude
+  # Cloud model that answers requests (Anthropic). Needs ANTHROPIC_API_KEY.
+  - model_name: cloud
     litellm_params:
       model: anthropic/claude-sonnet-5-5
       api_key: os.environ/ANTHROPIC_API_KEY
+      timeout: 300
 
-  # Cloud model (OpenAI). Fill in the model id you have access to.
-  # - model_name: cloud-openai
+  # Second cloud provider, used for the LLM judges (a different model family
+  # from the one under test). Enable when the harness is built: needs
+  # OPENAI_API_KEY and the OpenAI model id you have access to.
+  # - model_name: judge
   #   litellm_params:
   #     model: openai/<model-id>
   #     api_key: os.environ/OPENAI_API_KEY
+  #     timeout: 300
+
+litellm_settings:
+  callbacks: privacy_gateway.hook.proxy_handler_instance
+  drop_params: true
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
-
-litellm_settings:
-  drop_params: true

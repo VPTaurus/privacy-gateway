@@ -1,0 +1,23 @@
+# DEVELOPMENT ONLY: same as litellm_config.yaml, but "cloud" is served by the
+# local model, so the whole pipeline (routing, pseudonymisation, re-mapping,
+# logs) can be tested without API keys. Never use for experiment runs.
+
+model_list:
+  - model_name: gateway
+    litellm_params: &lmstudio
+      model: openai/google/gemma-4-e4b
+      api_base: os.environ/LMSTUDIO_API_BASE
+      api_key: os.environ/LMSTUDIO_API_KEY
+      timeout: 900
+      extra_body: {reasoning_effort: none}
+  - model_name: local
+    litellm_params: *lmstudio
+  - model_name: cloud            # stand-in for the cloud model
+    litellm_params: *lmstudio
+
+litellm_settings:
+  callbacks: privacy_gateway.hook.proxy_handler_instance
+  drop_params: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

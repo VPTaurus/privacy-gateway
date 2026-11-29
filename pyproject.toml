@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "privacy-gateway"
+version = "0.1.0"
+description = "Privacy gateway prototype between a personal AI assistant and local/cloud language models"
+requires-python = ">=3.12"
+
+[tool.setuptools]
+packages = ["privacy_gateway"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["lmstudio: needs LM Studio running with the local model loaded"]

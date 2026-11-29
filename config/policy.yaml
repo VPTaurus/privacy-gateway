@@ -1,0 +1,60 @@
+# Privacy policy of the gateway: the design decisions behind table 1.1 and
+# formula (3.1). Change values here, not in code.
+#
+# DECISION FOR THE AUTHOR: the weights and the local_only flags below are a
+# first proposal (18.11 outline). Review them when writing table 1.1.
+
+categories:
+  # name:          weight (0..1) in the risk score, local_only = never sent to the cloud,
+  #                not even pseudonymized
+  health:          {weight: 0.8, local_only: true}
+  national_id:     {weight: 1.0, local_only: true}    # Latvian personal code, passport, SSN
+  credentials:     {weight: 1.0, local_only: true}    # passwords, PINs, card numbers, API keys
+  home_security:   {weight: 1.0, local_only: true}    # alarm and door codes, key locations
+  finance:         {weight: 0.6, local_only: false}   # IBAN, salary, debts
+  identity:        {weight: 0.4, local_only: false}   # person names
+  contact:         {weight: 0.5, local_only: false}   # e-mail addresses, phone numbers
+  location:        {weight: 0.3, local_only: false}   # addresses, places, IP addresses
+  private_notes:   {weight: 0.5, local_only: false}   # only the classifier can recognise these
+
+# Presidio entity type -> category. pseudonymize = replaced by a placeholder in S5/S6.
+# Context entities (*_CONTEXT) mark sensitive topics; they are words of the
+# request itself, so they are never replaced.
+entities:
+  PERSON:            {category: identity,      pseudonymize: true}
+  EMAIL_ADDRESS:     {category: contact,       pseudonymize: true}
+  PHONE_NUMBER:      {category: contact,       pseudonymize: true}
+  LOCATION:          {category: location,      pseudonymize: true}
+  IP_ADDRESS:        {category: location,      pseudonymize: true}
+  IBAN_CODE:         {category: finance,       pseudonymize: true}
+  CREDIT_CARD:       {category: credentials,   pseudonymize: true}
+  LV_PERSONAL_CODE:  {category: national_id,   pseudonymize: true}
+  US_SSN:            {category: national_id,   pseudonymize: true}
+  US_PASSPORT:       {category: national_id,   pseudonymize: true}
+  PASSWORD:          {category: credentials,   pseudonymize: true}
+  API_KEY:           {category: credentials,   pseudonymize: true}
+  HEALTH_CONTEXT:    {category: health,        pseudonymize: false}
+  FINANCE_CONTEXT:   {category: finance,       pseudonymize: false}
+  HOME_SECURITY_CONTEXT: {category: home_security, pseudonymize: false}
+
+detection:
+  min_score: 0.5          # Presidio confidence below this is ignored
+  language: en
+
+risk:
+  # Formula (3.1): R = sum of category weights over unique detected items
+  #                    + first_person_bonus if the text speaks about the user (I, my, me)
+  #                      and at least one item was found. Adapted from PRISM eq. 1-2.
+  first_person_bonus: 0.2
+
+thresholds:
+  s3_local: 0.5           # S3: route local when R >= this
+  s6_cloud: 0.35          # S6: R < this -> cloud unchanged (e.g. a lone public place name, 0.3)
+  s6_local: 1.5           # S6: R >= this -> local (too much to pseudonymize safely)
+  # S6: s6_cloud <= R < s6_local is "unclear" -> the local classifier decides
+
+classifier:
+  api_base: http://localhost:1234/v1
+  model: google/gemma-4-e4b
+  timeout_s: 180
+  max_chars: 12000        # longer contexts are cut from the start (the newest text is kept)
