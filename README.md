@@ -49,7 +49,19 @@ copy .env.example .env          # then put your API keys into .env
 4. Use **the same local model** (`google/gemma-4-e4b`) as on the laptop. A different model would change S2, S4 and S6, and the results would not be comparable.
 5. Run all strategies of one experiment on **one machine**. Latency is only comparable on the same hardware, and `runs/<id>/run_info.json` records which machine each start used.
 
-Alternative without moving the code: run only LM Studio on the PC with its server open to the local network, and set `LMSTUDIO_API_BASE=http://<pc-ip>:1234/v1` in `.env` on the laptop. Gateway, classifier and harness then use the PC's model; the start script skips `lms` for a remote address.
+### Chosen setup (01.12): only LM Studio on the PC, everything else on the laptop
+
+On the PC:
+1. Install LM Studio and download `google/gemma-4-e4b`, the same model as on the laptop.
+2. Load it with a context length of 8192, start the server, and turn on **Serve on Local Network** (Developer tab).
+3. Allow port 1234 in Windows Firewall for **private** networks only, and find the PC's address with `ipconfig`.
+
+On the laptop:
+1. In `.env`, set `LMSTUDIO_API_BASE=http://<PC-IP>:1234/v1` and `LOCAL_MODEL_HARDWARE=PC: <CPU>, <GPU> <VRAM>`.
+2. Run `.venv\Scripts\python scripts\check_lmstudio.py`. It checks the connection, the model id, an answer with thinking off, the speed and the classifier.
+3. Start the gateway and the harness as usual. The start script doesn't touch the laptop's LM Studio when the address is remote.
+
+Both machines must stay on and on the same network during a run. Turn off **Serve on Local Network** after the experiment: the server has no password. Network latency is included in the local-model times; describe it in 5.1.
 
 ## Run
 

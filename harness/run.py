@@ -59,6 +59,9 @@ def machine_info() -> dict:
         info["gpu"] = None
     base = os.environ.get("LMSTUDIO_API_BASE", "http://localhost:1234/v1").rstrip("/")
     info["lmstudio_api_base"] = base
+    # The local model may run on another PC, whose hardware this machine cannot see
+    info["local_model_hardware"] = os.environ.get("LOCAL_MODEL_HARDWARE") or (
+        "this machine" if any(h in base for h in ("localhost", "127.0.0.1")) else "NOT RECORDED - set LOCAL_MODEL_HARDWARE")
     try:
         info["lmstudio_models"] = [m["id"] for m in httpx.get(f"{base}/models", timeout=10).json().get("data", [])]
     except Exception as exc:
