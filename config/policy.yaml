@@ -54,7 +54,7 @@ thresholds:
   # S6: s6_cloud <= R < s6_local is "unclear" -> the local classifier decides
 
 classifier:
-  api_base: http://localhost:1234/v1
-  model: google/gemma-4-e4b
+  api_base: http://localhost:1234/v1   # LMSTUDIO_API_BASE in .env overrides this
+  model: google/gemma-4-e4b             # keep the same model on every machine (comparable results)
   timeout_s: 180
   max_chars: 12000        # longer contexts are cut from the start (the newest text is kept)

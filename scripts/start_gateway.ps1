@@ -15,9 +15,14 @@ Get-Content .env | Where-Object { $_ -match '^\s*[A-Za-z_][A-Za-z0-9_]*=' } | Fo
 $env:GATEWAY_DEFAULT_STRATEGY = $Strategy
 $env:PYTHONIOENCODING = "utf-8"
 
-# Make sure LM Studio serves the local model
-& lms server start | Out-Null
-if (-not ((& lms ps) -match 'gemma-4-e4b')) { & lms load google/gemma-4-e4b -y --context-length 8192 | Out-Null }
+# Make sure LM Studio serves the local model (only when it runs on this machine;
+# if LMSTUDIO_API_BASE points to another PC, start and load the model there)
+if (-not $env:LMSTUDIO_API_BASE -or $env:LMSTUDIO_API_BASE -match 'localhost|127\.0\.0\.1') {
+    & lms server start | Out-Null
+    if (-not ((& lms ps) -match 'gemma-4-e4b')) { & lms load google/gemma-4-e4b -y --context-length 8192 | Out-Null }
+} else {
+    Write-Host "Using LM Studio at $($env:LMSTUDIO_API_BASE)"
+}
 
 $config = if ($Dev) { "config\litellm_config.dev.yaml" } else { "config\litellm_config.yaml" }
 Write-Host "Starting gateway on http://localhost:$Port with $config (default strategy $Strategy)"

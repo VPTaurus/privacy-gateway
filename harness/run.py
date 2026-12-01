@@ -43,6 +43,34 @@ def load_cases(selected: list[str] | None, limit: int | None) -> list[dict]:
     return cases[:limit] if limit else cases
 
 
+def machine_info() -> dict:
+    """Where this run happened: needed in 5.1, and to keep runs from different
+    machines apart (latency is only comparable on the same hardware)."""
+    import platform
+    import subprocess
+
+    info = {"host": platform.node(), "os": platform.platform(), "cpu": platform.processor(),
+            "cpu_count": os.cpu_count(), "python": platform.python_version()}
+    try:
+        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=10)
+        info["gpu"] = gpu.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        info["gpu"] = None
+    base = os.environ.get("LMSTUDIO_API_BASE", "http://localhost:1234/v1").rstrip("/")
+    info["lmstudio_api_base"] = base
+    try:
+        info["lmstudio_models"] = [m["id"] for m in httpx.get(f"{base}/models", timeout=10).json().get("data", [])]
+    except Exception as exc:
+        info["lmstudio_models"] = f"unavailable: {exc!r}"[:200]
+    try:
+        info["git_commit"] = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                                            capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        info["git_commit"] = None
+    return info
+
+
 def tag(run_id: str, run: int, strategy: str, case_id: str) -> str:
     return f"{run_id}/{run}/{strategy}/{case_id}"
 
@@ -105,10 +133,17 @@ def main() -> None:
     plan = [(run, s, c) for run in range(1, args.runs + 1) for s in strategies for c in cases]
     todo = [p for p in plan if tag(args.run_id, *p[:2], p[2]["id"]) not in done]
     print(f"{len(plan)} calls planned, {len(plan) - len(todo)} already done, {len(todo)} to go -> {out}")
-    (out_dir / "run_info.json").write_text(json.dumps({
+    # One entry per start, so a run resumed on another machine stays visible
+    info_path = out_dir / "run_info.json"
+    history = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else []
+    if isinstance(history, dict):
+        history = [history]
+    history.append({
         "run_id": args.run_id, "runs": args.runs, "strategies": strategies, "n_cases": len(cases),
         "max_tokens": args.max_tokens, "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }, indent=2), encoding="utf-8")
+        "calls_to_go": len(todo), "machine": machine_info(),
+    })
+    info_path.write_text(json.dumps(history, indent=2), encoding="utf-8")
 
     t_start = time.perf_counter()
     with httpx.Client(timeout=1800) as client, open(out, "a", encoding="utf-8") as f:

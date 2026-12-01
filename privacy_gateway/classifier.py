@@ -13,6 +13,7 @@ and the strategies treat that as "keep local" (fail safe).
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -66,7 +67,8 @@ class ClassifierResult:
 class LocalClassifier:
     def __init__(self, policy: Policy):
         cfg = policy.classifier
-        self.api_base = cfg.get("api_base", "http://localhost:1234/v1").rstrip("/")
+        # The machine-specific address in .env wins (e.g. LM Studio on another PC)
+        self.api_base = (os.environ.get("LMSTUDIO_API_BASE") or cfg.get("api_base", "http://localhost:1234/v1")).rstrip("/")
         self.model = cfg.get("model", "google/gemma-4-e4b")
         self.timeout = float(cfg.get("timeout_s", 180))
         self.max_chars = int(cfg.get("max_chars", 12000))

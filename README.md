@@ -41,6 +41,16 @@ py -3.12 -m venv .venv
 copy .env.example .env          # then put your API keys into .env
 ```
 
+## Moving to another machine (e.g. the more powerful PC)
+
+1. Copy the whole `gateway` folder (with the hidden `.git`). Leave out `.venv`, `logs` and `runs`; the copied `.venv` would not work anyway.
+2. On the PC, in the `gateway` folder: `powershell -ExecutionPolicy Bypass -File scripts\setup_machine.ps1`. It installs Python 3.12, recreates `.venv` from `requirements.lock.txt` (the exact versions used on the laptop), checks LM Studio and the model, and runs the unit tests.
+3. Put the API keys in `.env` on the PC.
+4. Use **the same local model** (`google/gemma-4-e4b`) as on the laptop. A different model would change S2, S4 and S6, and the results would not be comparable.
+5. Run all strategies of one experiment on **one machine**. Latency is only comparable on the same hardware, and `runs/<id>/run_info.json` records which machine each start used.
+
+Alternative without moving the code: run only LM Studio on the PC with its server open to the local network, and set `LMSTUDIO_API_BASE=http://<pc-ip>:1234/v1` in `.env` on the laptop. Gateway, classifier and harness then use the PC's model; the start script skips `lms` for a remote address.
+
 ## Run
 
 ```powershell
