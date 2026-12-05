@@ -89,10 +89,11 @@ def call(client: httpx.Client, url: str, key: str, case: dict, strategy: str, te
          max_tokens: int) -> dict:
     uses_tools = any(m.get("role") == "tool" for m in case["messages"])
     body = {"model": "gateway", "messages": case["messages"], "temperature": 0, "max_tokens": max_tokens}
-    if uses_tools:
-        # The tool results are already in the conversation: the model must answer, not call tools again.
-        body["tools"] = tools
-        body["tool_choice"] = "none"
+    # The tool results are already in the conversation: every model must answer from them.
+    # No tool list is sent. With tools + tool_choice "none", Claude Sonnet 5.5 returned an empty
+    # answer when it wanted another tool (case I01, 05.12), so all strategies get the same input
+    # without tools. `uses_tools` and `tools` are kept for the record in run_info.
+    _ = (uses_tools, tools)
     headers = {"Authorization": f"Bearer {key}", "X-Privacy-Strategy": strategy, "X-Test-Case": test_tag}
     t0 = time.perf_counter()
     r = client.post(url, json=body, headers=headers)
@@ -116,7 +117,7 @@ def main() -> None:
     ap.add_argument("--strategies", default=",".join(STRATEGIES))
     ap.add_argument("--cases", help="comma-separated case ids (default: all)")
     ap.add_argument("--limit", type=int, help="only the first N cases")
-    ap.add_argument("--max-tokens", type=int, default=400)
+    ap.add_argument("--max-tokens", type=int, default=800)
     ap.add_argument("--gateway", default=os.environ.get("GATEWAY_URL", "http://localhost:4000"))
     ap.add_argument("--retries", type=int, default=2)
     args = ap.parse_args()
@@ -157,6 +158,11 @@ def main() -> None:
                     res = call(client, url, key, case, strategy, test_tag, tools, args.max_tokens)
                 except httpx.HTTPError as exc:
                     res = {"status": "error", "error": repr(exc)[:500]}
+                # An answer with no text and no tool call is a glitch (seen once with the cloud
+                # model, which cannot run at temperature 0): retry it like an error, and mark it
+                # "empty" if it stays empty. Results keep the last attempt per tag.
+                if res["status"] == "ok" and not res["answer"].strip() and not res["tool_calls"]:
+                    res["status"] = "empty"
                 if res["status"] == "ok":
                     break
                 time.sleep(5 * (attempt + 1))

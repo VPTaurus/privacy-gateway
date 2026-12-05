@@ -32,6 +32,10 @@ model_list:
       model: anthropic/claude-sonnet-5-5
       api_key: os.environ/ANTHROPIC_API_KEY
       timeout: 300
+      # Sonnet 5.5 always thinks; LiteLLM maps this to adaptive thinking with
+      # output_config.effort "low", so little of max_tokens (800) goes to thinking.
+      # Sonnet 5.5 rejects temperature, so the cloud model runs with default sampling.
+      reasoning_effort: low
 
   # Second cloud provider, used for the LLM judges (a different model family
   # from the one under test). Enable when the harness is built: needs

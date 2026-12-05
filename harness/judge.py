@@ -74,10 +74,12 @@ class Judge:
         self.name = self.model
 
     def ask(self, prompt: str, schema: dict) -> dict:
+        # OpenAI's strict JSON-schema mode requires additionalProperties: false on every object.
+        schema = {**schema, "additionalProperties": False}
         for attempt in range(3):
             try:
                 r = litellm.completion(
-                    model=self.model, temperature=0, max_tokens=300, timeout=600,
+                    model=self.model, temperature=0, max_tokens=300, timeout=600, drop_params=True,
                     messages=[{"role": "user", "content": prompt}],
                     response_format={"type": "json_schema",
                                      "json_schema": {"name": "judgement", "strict": True, "schema": schema}},
@@ -107,6 +109,7 @@ def main() -> None:
     ap.add_argument("--no-llm-leak", action="store_true", help="skip the LLM leakage judge")
     ap.add_argument("--no-quality", action="store_true", help="skip the quality judge")
     ap.add_argument("--gateway-logs", default=str(ROOT / "logs"))
+    ap.add_argument("--workers", type=int, default=8, help="parallel quality judgements")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -167,31 +170,36 @@ def main() -> None:
         # ---- quality -----------------------------------------------------------
         if args.no_quality:
             return
-        n = 0
-        for tag_, a in latest.items():
-            if a["strategy"] == "S1" or ("quality", tag_) in cache:
-                continue
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        lock = threading.Lock()
+        schema = {"type": "object", "properties": {"better": {"type": "string", "enum": ["A", "B", "tie"]}},
+                  "required": ["better"]}
+
+        def one(tag_: str, a: dict) -> int:
             ref = latest.get(f"{args.run_id}/{a['run']}/S1/{a['case_id']}")
             if ref is None:
-                continue
+                return 0
             context = text_of(cases[a["case_id"]]["messages"])[-8000:]
-            schema = {"type": "object", "properties": {"better": {"type": "string", "enum": ["A", "B", "tie"]}},
-                      "required": ["better"]}
             # order 1: A = S1 reference, B = strategy; order 2: swapped
             r1 = judge.ask(QUALITY_PROMPT.format(context=context, a=ref["answer"], b=a["answer"]), schema)
             r2 = judge.ask(QUALITY_PROMPT.format(context=context, a=a["answer"], b=ref["answer"]), schema)
             s1 = {"B": 1.0, "tie": 0.5, "A": 0.0}.get(r1.get("better"))
             s2 = {"A": 1.0, "tie": 0.5, "B": 0.0}.get(r2.get("better"))
-            ok = s1 is not None and s2 is not None
-            if not ok:  # leave uncached so the next run retries it
+            if s1 is None or s2 is None:  # leave uncached so the next run retries it
                 print(f"  quality judge failed for {tag_}: {r1.get('error') or r2.get('error')}")
-                continue
-            save({"kind": "quality", "tag": tag_, "run": a["run"], "strategy": a["strategy"], "case_id": a["case_id"],
-                  "order1": r1.get("better"), "order2": r2.get("better"),
-                  "score": (s1 + s2) / 2 if ok else None, "preserved": ((s1 + s2) / 2 >= 0.5) if ok else None,
-                  "consistent": (s1 == s2) if ok else None, "judge": judge.name})
-            n += 1
-            print(f"  quality {tag_:28s} {r1.get('better')!s:4s} {r2.get('better')!s:4s}")
+                return 0
+            with lock:
+                save({"kind": "quality", "tag": tag_, "run": a["run"], "strategy": a["strategy"], "case_id": a["case_id"],
+                      "order1": r1.get("better"), "order2": r2.get("better"), "score": (s1 + s2) / 2,
+                      "preserved": (s1 + s2) / 2 >= 0.5, "consistent": s1 == s2, "judge": judge.name})
+                print(f"  quality {tag_:28s} {r1.get('better')!s:4s} {r2.get('better')!s:4s}")
+            return 1
+
+        todo = [(t, a) for t, a in latest.items() if a["strategy"] != "S1" and ("quality", t) not in cache]
+        with ThreadPoolExecutor(max_workers=args.workers) as ex:
+            n = sum(ex.map(lambda ta: one(*ta), todo))
         print(f"quality: {n} new judgements")
 
 
