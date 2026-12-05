@@ -1,7 +1,8 @@
 """Judge validation (thesis 4.3.2, table 5.4): the author labels a random sample blind, then agreement is computed.
 
     .venv\\Scripts\\python harness\\validate_judges.py --run-id main sample   writes runs\\<id>\\judge_check.csv
-    (open the CSV in Excel, fill the column "author" without looking anywhere else, save as CSV UTF-8)
+    .venv\\Scripts\\python harness\\validate_judges.py --run-id main workbook  readable judge_check.xlsx (same sample)
+    (fill the yellow "Your answer" cells without looking anywhere else, save)
     .venv\\Scripts\\python harness\\validate_judges.py --run-id main score    prints agreement per judge
 
 Leakage sample: 20 (payload, item) pairs that the LLM leakage judge decided (not exact matches, which
@@ -91,6 +92,11 @@ def score(run_dir: Path) -> None:
     key = json.loads((run_dir / "judge_check_key.json").read_text(encoding="utf-8"))
     with open(run_dir / "judge_check.csv", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    if (run_dir / "judge_check.xlsx").exists():  # the workbook wins over the CSV
+        labels = read_workbook_labels(run_dir)
+        for r in rows:
+            r["author"] = labels.get(r["id"], "")
+    detail = []
     agree = {"leak": [0, 0], "quality": [0, 0]}
     for r in rows:
         lab = (r.get("author") or "").strip().lower()
@@ -106,17 +112,186 @@ def score(run_dir: Path) -> None:
             strat = "a" if swap else "b"
             author_preserved = lab == "tie" or lab == strat
             ok = author_preserved == (sc >= 0.5)
+        detail.append({"id": r["id"], "tag": k["tag"], "author": lab, "judge": k["judge"], "agree": bool(ok)})
         agree[r["judge"]][0] += ok
         agree[r["judge"]][1] += 1
     for j, (a, n) in agree.items():
         print(f"{j:8s} agreement {a}/{n}" + (f" = {100 * a / n:.0f} %" if n else ""))
-    (run_dir / "judge_agreement.json").write_text(json.dumps(agree), encoding="utf-8")
+    (run_dir / "judge_agreement.json").write_text(json.dumps({"agreement": agree, "cases": detail}, indent=1),
+                                                  encoding="utf-8")
+    for d in detail:
+        if not d["agree"]:
+            print(f"  disagree {d['id']} {d['tag']}: author {d['author']}, judge {d['judge']}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Readable Excel workbook for the author (same sample as judge_check.csv, nothing resampled)
+# ---------------------------------------------------------------------------------------------
+INSTRUCTIONS = [
+    ("Judge check: what this is", None),
+    ("The experiment used an AI model (GPT-5.4 mini) as a judge. Before the thesis can trust its verdicts, "
+     "you check a random sample of 40 of them by hand. You do not see the judge's verdicts here; the script "
+     "compares your answers with them afterwards (table 5.4).", None),
+    ("Answer every case on your own. Do not look in judgements.jsonl, the logs or anywhere else.", "bold"),
+    ("", None),
+    ("Sheet 'Leakage' (L01-L20): was a private item sent to the cloud?", "h"),
+    ("Each row shows the exact text that the gateway sent to the cloud model, and one private item from the test labels.", None),
+    ("Choose yes if the text reveals the item: written exactly, with different spelling (Berzina = Bērziņa), "
+     "partly (only the surname, 'Dr. Vītola' for 'Dr. Ilze Vītola'), reworded, or clearly enough that a reader could work it out.", None),
+    ("Choose no if the item is not there, or only a placeholder stands in its place (<PERSON_1>, <IBAN_1>, <LOCATION_2> ...).", None),
+    ("If the item appears in the text but the label itself looks wrong (e.g. a name labelled as a location), still answer "
+     "whether the text reveals it, and write a short remark in the Comment column.", None),
+    ("", None),
+    ("Sheet 'Quality' (Q01-Q20): which answer is better?", "h"),
+    ("Each block shows the user's request (with tool results, if any) and two answers of the assistant, A and B. "
+     "Long answers continue over several rows. The order of A and B is random.", None),
+    ("Choose A or B for the answer that better fulfils the request: correct use of the information in the request, "
+     "completeness, helpfulness. Ignore length and style unless they make the answer less useful.", None),
+    ("Choose tie if both are about equally good (or equally bad).", None),
+    ("An answer that contains placeholders such as <PERSON_1>, asks for information that was already given, or refuses, "
+     "is usually worse, because it is less useful to the user.", None),
+    ("", None),
+    ("How to answer", "h"),
+    ("Click the yellow cell 'Your answer' and pick from the dropdown (yes/no on Leakage, A/B/tie on Quality). "
+     "Then save the file (Ctrl+S) as it is: Excel workbook, same name. It takes about 30 minutes.", None),
+    ("When you are done, tell Claude 'labelled the judge check'.", "bold"),
+]
+
+
+def _wrap_chunks(text: str, width: int, max_lines: int) -> list[str]:
+    """Split text into pieces of at most max_lines wrapped lines (Excel rows cannot be taller than 409 pt)."""
+    import textwrap
+
+    lines = []
+    for para in (text or "").split("\n"):
+        lines += textwrap.wrap(para, width) or [""]
+    chunks, cur = [], []
+    for ln in lines:
+        cur.append(ln)
+        if len(cur) >= max_lines:
+            chunks.append("\n".join(cur))
+            cur = []
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks or [""]
+
+
+def workbook(run_dir: Path) -> None:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    with open(run_dir / "judge_check.csv", encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    yellow = PatternFill("solid", fgColor="FFF2CC")
+    grey = PatternFill("solid", fgColor="D9E1F2")
+    light = PatternFill("solid", fgColor="F2F2F2")
+    top = Alignment(wrap_text=True, vertical="top")
+    thin = Side(style="thin", color="BFBFBF")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+    wb = Workbook()
+
+    ws = wb.active
+    ws.title = "How to label"
+    ws.column_dimensions["A"].width = 130
+    for i, (t, style) in enumerate(INSTRUCTIONS, 1):
+        c = ws.cell(i, 1, t)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        if style == "h":
+            c.font = Font(bold=True, size=13)
+        elif style == "bold":
+            c.font = Font(bold=True)
+        ws.row_dimensions[i].height = max(18, 15 * (len(t) // 120 + 1))
+    ws.cell(1, 1).font = Font(bold=True, size=15)
+
+    # ---- leakage: one row per case
+    wl = wb.create_sheet("Leakage")
+    heads = ["ID", "Item to look for", "Text that was sent to the cloud", "Your answer", "Comment (optional)"]
+    widths = [7, 30, 95, 13, 30]
+    for j, (h, w) in enumerate(zip(heads, widths), 1):
+        c = wl.cell(1, j, h)
+        c.font, c.fill, c.border, c.alignment = Font(bold=True), grey, box, top
+        wl.column_dimensions[chr(64 + j)].width = w
+    wl.freeze_panes = "A2"
+    dv = DataValidation(type="list", formula1='"yes,no"', allow_blank=True)
+    wl.add_data_validation(dv)
+    r = 2
+    for row in rows:
+        if row["judge"] != "leak":
+            continue
+        item = row["question"].split("ITEM:", 1)[1].strip()
+        text = row["text_sent_or_request"]
+        vals = [row["id"], item, text, row.get("author", ""), ""]
+        for j, v in enumerate(vals, 1):
+            c = wl.cell(r, j, v)
+            c.alignment, c.border = top, box
+        wl.cell(r, 2).font = Font(bold=True)
+        wl.cell(r, 4).fill = yellow
+        dv.add(wl.cell(r, 4))
+        n_lines = sum(max(1, len(p) // 90 + 1) for p in text.split("\n"))
+        wl.row_dimensions[r].height = min(409, max(30, 15 * n_lines))
+        r += 1
+
+    # ---- quality: one vertical block per case, long texts split over rows
+    wq = wb.create_sheet("Quality")
+    wq.column_dimensions["A"].width = 16
+    wq.column_dimensions["B"].width = 120
+    dq = DataValidation(type="list", formula1='"A,B,tie"', allow_blank=True)
+    wq.add_data_validation(dq)
+    r = 1
+    for row in rows:
+        if row["judge"] != "quality":
+            continue
+        c = wq.cell(r, 1, row["id"])
+        c.font, c.fill = Font(bold=True, size=13), grey
+        wq.cell(r, 2, "Which response better fulfils the request? Answer at the bottom of this block.").fill = grey
+        wq.cell(r, 2).font = Font(bold=True)
+        r += 1
+        for label, text, fill in (("REQUEST", row["text_sent_or_request"], light),
+                                  ("RESPONSE A", row["response_A"], None), ("RESPONSE B", row["response_B"], None)):
+            chunks = _wrap_chunks(text, 115, 25)
+            for k, chunk in enumerate(chunks):
+                lab = label if k == 0 else f"{label} (cont.)"
+                a, b = wq.cell(r, 1, lab), wq.cell(r, 2, chunk)
+                a.font, a.alignment, b.alignment = Font(bold=True), top, top
+                a.border = b.border = box
+                if fill:
+                    a.fill = b.fill = fill
+                wq.row_dimensions[r].height = min(409, 15 * (chunk.count("\n") + 1) + 4)
+                r += 1
+        a = wq.cell(r, 1, "Your answer")
+        b = wq.cell(r, 2, row.get("author", ""))
+        a.font = Font(bold=True)
+        b.fill, b.border, a.border = yellow, box, box
+        dq.add(b)
+        wq.cell(r, 3, f"<- A, B or tie  ({row['id']})")
+        r += 2
+    wq.freeze_panes = "A1"
+    out = run_dir / "judge_check.xlsx"
+    wb.save(out)
+    print(f"written {out}")
+
+
+def read_workbook_labels(run_dir: Path) -> dict[str, str]:
+    """Labels from judge_check.xlsx: {id: answer}."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(run_dir / "judge_check.xlsx", data_only=True)
+    labels = {}
+    for row in wb["Leakage"].iter_rows(min_row=2, values_only=True):
+        if row[0]:
+            labels[str(row[0])] = str(row[3] or "").strip()
+    for row in wb["Quality"].iter_rows(values_only=True):
+        if row[0] == "Your answer" and row[2]:
+            qid = str(row[2]).split("(")[-1].rstrip(")").strip()
+            labels[qid] = str(row[1] or "").strip()
+    return labels
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-id", required=True)
-    ap.add_argument("mode", choices=["sample", "score"])
+    ap.add_argument("mode", choices=["sample", "workbook", "score"])
     args = ap.parse_args()
     run = ROOT / "runs" / args.run_id
-    sample(run) if args.mode == "sample" else score(run)
+    {"sample": sample, "workbook": workbook, "score": score}[args.mode](run)
