@@ -9,3 +9,4 @@ pyyaml>=6.0
 pytest>=8.0
 matplotlib>=3.9      # figures 5.1-5.2 (harness/analysis.py)
 tabulate>=0.9        # markdown tables (results.py, analysis.py)
+openpyxl>=3.1         # judge_check.xlsx (harness/validate_judges.py)
