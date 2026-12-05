@@ -243,30 +243,35 @@ def main() -> None:
     import matplotlib.pyplot as plt
 
     plt.rcParams.update({"font.family": "Times New Roman", "font.size": 11})
-    fig, ax = plt.subplots(figsize=(6.3, 4.2), dpi=200)
-    for r in main_rows:
-        ax.scatter(r["leak_llm_%"], r["quality_%"], s=45, color="#1f4e79", zorder=3)
-        ax.annotate(r["strategy"], (r["leak_llm_%"], r["quality_%"]), textcoords="offset points",
-                    xytext={"S2": (6, -14), "S1": (-22, -14)}.get(r["strategy"], (6, 4)))
-    ax.set_xlabel("Leakage L, % (formula 5.2)")
-    ax.set_ylabel("Answers that kept quality Q, %")
-    ax.set_xlim(-3, 103)
-    ax.set_ylim(min(r["quality_%"] for r in main_rows) - 10, 105)
-    ax.grid(True, color="#dddddd", zorder=0)
-    fig.tight_layout()
-    fig.savefig(run_dir / "fig_5_1_tradeoff.png")
-    plt.close(fig)
+    labels = {"en": ("Leakage L, % (formula 5.2)", "Answers that kept quality Q, %", "End-to-end latency, s (log scale)"),
+              "lv": ("Noplūde L, % (5.2. formula)", "Atbildes, kas saglabāja kvalitāti Q, %",
+                     "Kopējais atbildes laiks, s (logaritmiskā skala)")}
+    for lang, (xl, yl, ll) in labels.items():
+        sfx = "" if lang == "en" else "_lv"
+        fig, ax = plt.subplots(figsize=(6.3, 4.2), dpi=200)
+        for r in main_rows:
+            ax.scatter(r["leak_llm_%"], r["quality_%"], s=45, color="#1f4e79", zorder=3)
+            ax.annotate(r["strategy"], (r["leak_llm_%"], r["quality_%"]), textcoords="offset points",
+                        xytext={"S2": (6, -14), "S1": (-22, -14)}.get(r["strategy"], (6, 4)))
+        ax.set_xlabel(xl)
+        ax.set_ylabel(yl)
+        ax.set_xlim(-3, 103)
+        ax.set_ylim(min(r["quality_%"] for r in main_rows) - 10, 105)
+        ax.grid(True, color="#dddddd", zorder=0)
+        fig.tight_layout()
+        fig.savefig(run_dir / f"fig_5_1_tradeoff{sfx}.png")
+        plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(6.3, 3.8), dpi=200)
-    order = sorted(df.strategy.unique())
-    ax.boxplot([df[df.strategy == s].latency_s.dropna() for s in order], tick_labels=order, whis=(5, 95),
-               showfliers=False, medianprops={"color": "#1f4e79"})
-    ax.set_yscale("log")
-    ax.set_ylabel("End-to-end latency, s (log scale)")
-    ax.grid(True, axis="y", color="#dddddd")
-    fig.tight_layout()
-    fig.savefig(run_dir / "fig_5_2_latency.png")
-    plt.close(fig)
+        fig, ax = plt.subplots(figsize=(6.3, 3.8), dpi=200)
+        order = sorted(df.strategy.unique())
+        ax.boxplot([df[df.strategy == s].latency_s.dropna() for s in order], tick_labels=order, whis=(5, 95),
+                   showfliers=False, medianprops={"color": "#1f4e79"})
+        ax.set_yscale("log")
+        ax.set_ylabel(ll)
+        ax.grid(True, axis="y", color="#dddddd")
+        fig.tight_layout()
+        fig.savefig(run_dir / f"fig_5_2_latency{sfx}.png")
+        plt.close(fig)
     print((run_dir / "analysis.md").read_text(encoding="utf-8"))
 
 
