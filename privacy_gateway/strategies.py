@@ -99,8 +99,15 @@ class Gateway:
     # ---- helpers -------------------------------------------------------------
 
     def _detect(self, messages: list[dict]) -> tuple[list[Item], float]:
+        """All detected items (all are pseudonymised) and the risk of the routing items."""
         items = self.detector.detect_messages(messages)
-        return items, risk_score(items, self.policy, speaks_about_user(messages))
+        return items, risk_score(self._routing(items), self.policy, speaks_about_user(messages))
+
+    def _routing(self, items: list[Item]) -> list[Item]:
+        """The items that may influence the route (see Policy.route_on_system_prompt)."""
+        if self.policy.route_on_system_prompt:
+            return items
+        return [it for it in items if it.role != "system"]
 
     def _pseudonymized(self, messages: list[dict], items: list[Item]) -> tuple[list[dict], Pseudonymizer]:
         p = Pseudonymizer()
@@ -136,7 +143,7 @@ class Gateway:
 
     def _s6(self, messages):
         items, r = self._detect(messages)
-        local_only = sorted({it.category for it in items} & self.policy.local_only_categories)
+        local_only = sorted({it.category for it in self._routing(items)} & self.policy.local_only_categories)
         if local_only:
             return Decision("S6", LOCAL, messages, f"rules found local-only {local_only}", r, items)
         if r < self.policy.s6_cloud:

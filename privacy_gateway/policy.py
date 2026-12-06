@@ -28,6 +28,14 @@ class Policy:
     s6_cloud: float = 0.35
     s6_local: float = 1.5
     classifier: dict = field(default_factory=dict)
+    # False = the system prompt is still forwarded (and its values are masked
+    # whenever the request is pseudonymised) but does not influence the routing
+    # decision. Default True is
+    # the configuration of the experiment; False is for assistants such as
+    # OpenClaw whose long technical system prompt triggers topic words
+    # ("diagnose" -> health). Cost: personal data that sits only in the system
+    # prompt (e.g. an assistant's memory files) is no longer detected.
+    route_on_system_prompt: bool = True
 
     def weight(self, category: str) -> float:
         return float(self.categories.get(category, {}).get("weight", 0.0))
@@ -60,4 +68,17 @@ def load_policy(path: str | os.PathLike | None = None) -> Policy:
         s6_cloud=raw["thresholds"]["s6_cloud"],
         s6_local=raw["thresholds"]["s6_local"],
         classifier=raw.get("classifier", {}),
+        route_on_system_prompt=_env_flag(
+            "GATEWAY_ROUTE_ON_SYSTEM_PROMPT",
+            bool(raw.get("detection", {}).get("route_on_system_prompt", True)),
+        ),
     )
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    value = os.environ.get(name, "").strip().lower()
+    if value in ("0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    return default

@@ -186,3 +186,32 @@ def test_s6_classifier_can_keep_local(policy, detector):
     assert d.route == "cloud"  # private_notes is not local-only in the default policy
     g2 = gw(policy, detector, categories=["identity", "health"], sensitivity="high")
     assert g2.decide(user("Remind me to call Anna Berzina about the football tickets."), "S6").route == "local"
+
+
+# ---- system prompt and routing (OpenClaw integration) --------------------------
+
+AGENT_SYSTEM = {"role": "system", "content": "You are an agent. Use the doctor tool to diagnose config problems."}
+
+
+def test_system_prompt_counts_for_routing_by_default(policy, detector):
+    msgs = [AGENT_SYSTEM] + user("Suggest three weekend activities.")
+    d = gw(policy, detector).decide(msgs, "S6")
+    assert d.route == "local" and "health" in d.reason
+
+
+def test_system_prompt_can_be_ignored_for_routing(policy, detector):
+    import dataclasses
+    p = dataclasses.replace(policy, route_on_system_prompt=False)
+    msgs = [AGENT_SYSTEM] + user("Suggest three weekend activities.")
+    d = gw(p, detector).decide(msgs, "S6")
+    assert d.route == "cloud"
+    assert d.messages[0]["content"] == AGENT_SYSTEM["content"]  # still forwarded unchanged
+    # when S6 pseudonymises, values found only in the system prompt are masked too
+    # (a low-risk request goes to the cloud unchanged, system prompt included)
+    sys_with_name = {"role": "system", "content": "The owner is Janis Kalnins. Use the doctor tool to diagnose problems."}
+    msgs = [sys_with_name] + user("Remind me to call Anna Berzina about the football tickets.")
+    d = gw(p, detector, categories=["identity"]).decide(msgs, "S6")
+    assert d.route == "cloud" and "Janis Kalnins" not in d.messages[0]["content"]
+    # data in the user's own words is still protected
+    d = gw(p, detector).decide([AGENT_SYSTEM] + user("Move my therapy session to Friday."), "S6")
+    assert d.route == "local"

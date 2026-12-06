@@ -2,7 +2,8 @@
 #   .\scripts\start_gateway.ps1          real cloud models, needs API keys in .env
 #   .\scripts\start_gateway.ps1 -Dev     "cloud" served by the local model, no keys needed
 #   .\scripts\start_gateway.ps1 -Strategy S3   default strategy for requests without a header
-param([switch]$Dev, [string]$Strategy = "S6", [int]$Port = 4000)
+#   .\scripts\start_gateway.ps1 -IgnoreSystemPrompt   route on user/assistant/tool text only (OpenClaw; not for experiment runs)
+param([switch]$Dev, [string]$Strategy = "S6", [int]$Port = 4000, [switch]$IgnoreSystemPrompt)
 
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -13,6 +14,7 @@ Get-Content .env | Where-Object { $_ -match '^\s*[A-Za-z_][A-Za-z0-9_]*=' } | Fo
     Set-Item "env:$($k.Trim())" $v.Trim()
 }
 $env:GATEWAY_DEFAULT_STRATEGY = $Strategy
+if ($IgnoreSystemPrompt) { $env:GATEWAY_ROUTE_ON_SYSTEM_PROMPT = "false"; Write-Host "System prompt ignored for routing" }
 $env:PYTHONIOENCODING = "utf-8"
 
 # Make sure LM Studio serves the local model (only when it runs on this machine;

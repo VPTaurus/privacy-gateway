@@ -72,6 +72,7 @@ class LocalClassifier:
         self.model = cfg.get("model", "google/gemma-4-e4b")
         self.timeout = float(cfg.get("timeout_s", 180))
         self.max_chars = int(cfg.get("max_chars", 12000))
+        self.skip_system = not policy.route_on_system_prompt
         self.categories = list(policy.categories)
         cat_lines = "\n".join(f"- {c}: {CATEGORY_HELP.get(c, c)}" for c in self.categories)
         self.system_prompt = SYSTEM_PROMPT.format(categories=cat_lines)
@@ -91,7 +92,7 @@ class LocalClassifier:
         }
 
     def classify(self, messages: list[dict]) -> ClassifierResult:
-        text = joined_text(messages, skip_system=False)
+        text = joined_text(messages, skip_system=self.skip_system)
         if len(text) > self.max_chars:
             text = text[-self.max_chars :]  # keep the newest part of the conversation
         body = {
