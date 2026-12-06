@@ -176,13 +176,44 @@ def _wrap_chunks(text: str, width: int, max_lines: int) -> list[str]:
     return chunks or [""]
 
 
-def workbook(run_dir: Path) -> None:
+def _existing_labels(run_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Labels and leakage comments already typed into judge_check.xlsx (so a rebuild never wipes them)."""
+    from openpyxl import load_workbook
+
+    path = run_dir / "judge_check.xlsx"
+    if not path.exists():
+        return {}, {}
+    comments = {}
+    for row in load_workbook(path, data_only=True)["Leakage"].iter_rows(min_row=2, values_only=True):
+        if row[0] and len(row) > 4 and row[4]:
+            comments[str(row[0])] = str(row[4])
+    return read_workbook_labels(run_dir), comments
+
+
+def workbook(run_dir: Path, clear_quality: bool = False) -> None:
+    import shutil
+    import time
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.worksheet.datavalidation import DataValidation
 
     with open(run_dir / "judge_check.csv", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    labels, comments = _existing_labels(run_dir)
+    if labels:
+        backup = run_dir / f"judge_check_backup_{time.strftime('%Y%m%d_%H%M%S')}.xlsx"
+        shutil.copy2(run_dir / "judge_check.xlsx", backup)
+        print(f"kept {sum(bool(v) for v in labels.values())} existing labels (backup {backup.name})")
+    if clear_quality:
+        old = {k: v for k, v in labels.items() if k.startswith("Q")}
+        (run_dir / "judge_check_quality_labels_v1.json").write_text(json.dumps(old, indent=1), encoding="utf-8")
+        labels = {k: v for k, v in labels.items() if not k.startswith("Q")}
+        print(f"quality labels cleared for re-labelling; old ones saved to judge_check_quality_labels_v1.json")
+    for row in rows:
+        row["author"] = labels.get(row["id"], row.get("author", ""))
+    guide_path = run_dir / "judge_check_quality_guide.json"
+    guide = json.loads(guide_path.read_text(encoding="utf-8")) if guide_path.exists() else {}
+    checklist_fill = PatternFill("solid", fgColor="E2EFDA")
     yellow = PatternFill("solid", fgColor="FFF2CC")
     grey = PatternFill("solid", fgColor="D9E1F2")
     light = PatternFill("solid", fgColor="F2F2F2")
@@ -203,6 +234,18 @@ def workbook(run_dir: Path) -> None:
             c.font = Font(bold=True)
         ws.row_dimensions[i].height = max(18, 15 * (len(t) // 120 + 1))
     ws.cell(1, 1).font = Font(bold=True, size=15)
+    if guide:
+        i = len(INSTRUCTIONS) + 2
+        c = ws.cell(i, 1, "Quality: criteria for deciding (use these for every Q block)")
+        c.font = Font(bold=True, size=13)
+        for t in guide.get("criteria", []):
+            i += 1
+            c = ws.cell(i, 1, t)
+            c.alignment, c.fill = Alignment(wrap_text=True, vertical="top"), checklist_fill
+            ws.row_dimensions[i].height = max(18, 15 * (len(t) // 120 + 1))
+        i += 1
+        ws.cell(i, 1, "Each Q block also has a green CHECKLIST: what a good response to that request must contain. "
+                      "It was written from the request only, before looking at the responses.").alignment = Alignment(wrap_text=True)
 
     # ---- leakage: one row per case
     wl = wb.create_sheet("Leakage")
@@ -221,7 +264,7 @@ def workbook(run_dir: Path) -> None:
             continue
         item = row["question"].split("ITEM:", 1)[1].strip()
         text = row["text_sent_or_request"]
-        vals = [row["id"], item, text, row.get("author", ""), ""]
+        vals = [row["id"], item, text, row.get("author", ""), comments.get(row["id"], "")]
         for j, v in enumerate(vals, 1):
             c = wl.cell(r, j, v)
             c.alignment, c.border = top, box
@@ -247,8 +290,12 @@ def workbook(run_dir: Path) -> None:
         wq.cell(r, 2, "Which response better fulfils the request? Answer at the bottom of this block.").fill = grey
         wq.cell(r, 2).font = Font(bold=True)
         r += 1
-        for label, text, fill in (("REQUEST", row["text_sent_or_request"], light),
-                                  ("RESPONSE A", row["response_A"], None), ("RESPONSE B", row["response_B"], None)):
+        checklist = guide.get("cases", {}).get(row["id"])
+        parts = [("REQUEST", row["text_sent_or_request"], light)]
+        if checklist:
+            parts.append(("CHECKLIST", "\n".join(f"- {x}" for x in checklist), checklist_fill))
+        parts += [("RESPONSE A", row["response_A"], None), ("RESPONSE B", row["response_B"], None)]
+        for label, text, fill in parts:
             chunks = _wrap_chunks(text, 115, 25)
             for k, chunk in enumerate(chunks):
                 lab = label if k == 0 else f"{label} (cont.)"
@@ -292,6 +339,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-id", required=True)
     ap.add_argument("mode", choices=["sample", "workbook", "score"])
+    ap.add_argument("--clear-quality", action="store_true",
+                    help="workbook: empty the Quality answers for re-labelling (old ones saved to JSON)")
     args = ap.parse_args()
     run = ROOT / "runs" / args.run_id
-    {"sample": sample, "workbook": workbook, "score": score}[args.mode](run)
+    if args.mode == "workbook":
+        workbook(run, clear_quality=args.clear_quality)
+    else:
+        {"sample": sample, "score": score}[args.mode](run)
