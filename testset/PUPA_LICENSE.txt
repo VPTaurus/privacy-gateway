@@ -1,5 +1,6 @@
-The PUPA samples in pupa_cases.jsonl and cases.jsonl (ids U01-U40) come from PUPA-TNB,
-PAPILLON (Li et al., 2025), https://github.com/Columbia-NLP-Lab/PAPILLON, used under the MIT licence below.
+The file pupa_cases.jsonl (and its part of cases.jsonl) contains 40 samples taken from the
+PUPA-TNB data set of PAPILLON (Li et al., 2025), https://github.com/Columbia-NLP-Lab/PAPILLON,
+converted by convert_pupa.py. Those samples are used under the following licence:
 
 MIT License
 
